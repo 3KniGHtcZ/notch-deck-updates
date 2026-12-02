@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Notch Deck</title>
+    <description>Automatic builds from main</description>
+    <language>en</language>
+    <item>
+      <title>0.1.1047</title>
+      <pubDate>Wed, 02 Dec 2026 17:01:38 +0000</pubDate>
+      <sparkle:version>1047</sparkle:version>
+      <sparkle:shortVersionString>0.1.1047</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://3knightcz.github.io/notch-deck-updates/Notch-Deck-1047.zip" type="application/octet-stream"
+                 length="6250716" sparkle:edSignature="u50s4gN1qbOVhCGE5jEI4kMe2MZ5z6wF0PdzwKugj2FveiFNuV32z/r5KIYi/P2qtABJK1drMWMu7vgwRR+YDA==" />
+    </item>
+  </channel>
+</rss>
