@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Notch Deck — your AI agents in the notch</title>
+  <meta name="description" content="Notch Deck shows every Claude Code, Codex, Antigravity and Devin session in your Mac's notch: who is running, who is waiting for you, who failed.">
+  <link rel="icon" type="image/png" href="assets/notch-deck-icon.png">
+  <style>
+    /* Direction (unslop pass, 2026-12-14). Product: a Mac app that shows developers
+       their AI agents in the notch and lets them approve and answer from the
+       keyboard. Character: quiet, exact, alert. World: the menu bar and a terminal
+       late in the evening, a black notch and status lights. Moments: the notch
+       unfolding in the hero, and the approval card with its risky parts marked.
+       Signature: the app's status colours (run, wait, done, error) appear only
+       where they mean a status; everything else is a neutral ramp with one cool
+       accent for links and focus.
+
+       The page stays true black because the notch is black and every render was
+       taken on black, so their edges melt into the page. Type is the system face,
+       the one the app itself is set in, with SF Mono only for commands, keycaps
+       and meta. Spacing sits on a 4 px grid. The install section leads with the
+       curl line, because the app is not notarized yet and only a terminal download
+       arrives without the quarantine attribute Gatekeeper checks. */
+    :root {
+      --ground: #000000; --surface: #0B0D12; --raised: #141821;
+      --ink: #EEF0F5; --dim: #A3A9B8; --faint: #7A8296;
+      --accent: #8FB2FF;
+      --run: #45D6C4; --wait: #F6B84E; --done: #5FD98A; --err: #F2705A;
+      --line: rgba(238, 240, 245, 0.08); --line-2: rgba(238, 240, 245, 0.14);
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
+      --mono: ui-monospace, "SF Mono", Menlo, monospace;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; min-width: 0; }
+    html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+    body { margin: 0; background: var(--ground); color: var(--ink); font-family: var(--font); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+    a { color: var(--accent); text-decoration: none; transition: color 150ms var(--ease); }
+    a:hover { color: #B8CEFF; }
+    a:focus-visible, button:focus-visible, .nook:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 8px; }
+    h1, h2, h3, p, ul, ol, dl, dd { margin: 0; }
+    h1 { font-size: clamp(40px, 5vw, 64px); line-height: 1.04; letter-spacing: -0.03em; font-weight: 500; text-wrap: balance; }
+    h2 { font-size: clamp(28px, 2.8vw, 36px); line-height: 1.15; letter-spacing: -0.02em; font-weight: 500; text-wrap: balance; }
+    h3 { font-size: 17px; line-height: 24px; font-weight: 500; }
+    p { font-size: 16px; line-height: 26px; color: var(--dim); text-wrap: pretty; }
+    p.lead { font-size: 19px; line-height: 30px; max-width: 36rem; }
+    code { font-family: var(--mono); font-size: 0.9em; color: var(--ink); overflow-wrap: anywhere; }
+    code.risk { color: var(--err); }
+    .meta { font-family: var(--mono); font-size: 12px; line-height: 16px; color: var(--faint); }
+    .wrap { width: 100%; max-width: 1184px; margin: 0 auto; padding: 0 32px; }
+    .stack { display: flex; flex-direction: column; gap: 16px; }
+    .stack.loose { gap: 24px; }
+    img { display: block; max-width: 100%; height: auto; }
+
+    .btn { display: inline-flex; align-items: center; justify-content: center; height: 44px; padding: 0 20px; border-radius: 8px; font: 500 15px/1 var(--font); white-space: nowrap; border: 0; cursor: pointer; transition: background-color 150ms var(--ease), transform 120ms var(--ease); }
+    .btn:active { transform: scale(0.98); }
+    .btn.primary { background: var(--ink); color: #000; }
+    .btn.primary:hover { background: #D5D9E2; color: #000; }
+    .btn.small { height: 32px; padding: 0 16px; font-size: 13px; }
+
+    .nav-bar { border-bottom: 1px solid var(--line); }
+    .nav { display: flex; align-items: center; justify-content: space-between; height: 64px; gap: 24px; }
+    .nav .brand { display: flex; align-items: center; gap: 12px; color: var(--ink); font-size: 16px; font-weight: 600; white-space: nowrap; }
+    .nav .links { display: flex; gap: 32px; }
+    .nav .links a { color: var(--dim); font-size: 14px; }
+    .nav .links a:hover { color: var(--ink); }
+
+    .section { padding: 112px 0; border-top: 1px solid var(--line); }
+    .split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 64px; align-items: center; }
+    .split.top { align-items: start; }
+
+    /* Renders: each sits on black and fades into the page, so it needs no frame. */
+    .shot { position: relative; }
+    .shot.fade-top::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 24%; background: linear-gradient(to top, transparent, var(--ground)); pointer-events: none; }
+    .shot.fade::after { content: ""; position: absolute; inset: auto 0 0 0; height: 32%; background: linear-gradient(to bottom, transparent, var(--ground)); pointer-events: none; }
+
+    /* The terminal line: the page's call to action. */
+    .term { display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 16px; background: var(--surface); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line-2); width: 100%; }
+    .term code { flex: 1 1 auto; font-size: 14px; line-height: 20px; padding: 8px 0; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .term code::-webkit-scrollbar { display: none; }
+    .term code .p { color: var(--faint); user-select: none; margin-right: 8px; }
+    .term .btn { flex: 0 0 auto; min-width: 80px; }
+    /* Where the line cannot fit, it wraps: a hidden "| bash" is worse than two lines. */
+    .term code { white-space: normal; overflow-wrap: anywhere; }
+
+    .hero { padding: 96px 0 0; }
+    .hero .top { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 64px; align-items: end; }
+
+    /* A 14-inch MacBook screen drawn in CSS around bare renders, so the page shows
+       where the island lives and how it opens: point at the notch and the pill
+       unfolds into the panel, move away and it folds back. --u is one point of
+       the 1512 pt wide screen, so the pill, the panel and the notch keep their
+       real proportions at any width; phones get a narrower crop. The wallpaper is
+       an original dusk, not a macOS one. */
+    .mac { margin: 64px 0 0; display: flex; flex-direction: column; gap: 16px; }
+    .mac-screen { --u: calc(100cqw / 1512); position: relative; container-type: inline-size; aspect-ratio: 1512 / 690; overflow: hidden; border: 12px solid #15171C; border-bottom: 0; border-radius: 28px 28px 0 0; box-shadow: 0 0 0 1px var(--line-2); -webkit-mask-image: linear-gradient(to bottom, #000 76%, transparent); mask-image: linear-gradient(to bottom, #000 76%, transparent); background: linear-gradient(180deg, #0D1220 0%, #18213A 48%, #2E3550 78%, #4A4256 100%); }
+    .menubar { position: absolute; inset: 0 0 auto 0; height: calc(32 * var(--u)); display: flex; align-items: center; justify-content: space-between; padding: 0 calc(20 * var(--u)); font: 500 calc(13 * var(--u)) / 1 var(--font); color: #fff; background: rgba(0, 0, 0, 0.24); }
+    .menubar .items { display: flex; gap: calc(20 * var(--u)); }
+    .menubar b { font-weight: 700; }
+    .notch { position: absolute; top: 0; left: 50%; width: calc(200 * var(--u)); height: calc(32 * var(--u)); transform: translateX(-50%); background: #000; border-radius: 0 0 calc(10 * var(--u)) calc(10 * var(--u)); z-index: 3; pointer-events: none; }
+    /* The open panel grows out of the pill the way the app does it: a black
+       silhouette (.shell) is clipped from the pill's size to the panel's, with
+       the panel render inside it, while the pill fades out on top. Closing runs
+       it backwards. Only clip-path, opacity and transform move, so nothing is
+       laid out again while it animates. */
+    .nook { position: absolute; top: 0; left: 50%; width: calc(447 * var(--u)); height: calc(59 * var(--u)); transform: translateX(-50%); z-index: 2; cursor: pointer; outline: none; }
+    .nook .shell { position: absolute; top: 0; left: 50%; width: calc(620 * var(--u)); height: calc(549 * var(--u)); transform: translateX(-50%); background: #000; clip-path: inset(0 calc(112.5 * var(--u)) calc(515 * var(--u)) round 0 0 calc(12 * var(--u)) calc(12 * var(--u))); transition: clip-path 360ms var(--ease); }
+    .nook .panel { position: absolute; top: 0; left: 0; width: 100%; max-width: none; transform: scale(0.96); transform-origin: top center; opacity: 0; transition: opacity 120ms, transform 360ms var(--ease); }
+    .nook .pill { position: absolute; top: 0; left: 0; width: 100%; transition: opacity 180ms var(--ease) 240ms; }
+    .nook.open .shell { clip-path: inset(0 0 0 0 round 0 0 calc(24 * var(--u)) calc(24 * var(--u))); transition: clip-path 480ms var(--ease); }
+    .nook.open .panel { transform: none; opacity: 1; transition: opacity 240ms var(--ease) 80ms, transform 480ms var(--ease); }
+    .nook.open .pill { opacity: 0; pointer-events: none; transition: opacity 120ms var(--ease); }
+    .win { position: absolute; width: calc(470 * var(--u)); height: calc(330 * var(--u)); padding: calc(40 * var(--u)) calc(20 * var(--u)) calc(20 * var(--u)); border-radius: calc(12 * var(--u)); background: rgba(11, 13, 18, 0.94); box-shadow: 0 calc(20 * var(--u)) calc(48 * var(--u)) rgba(0, 0, 0, 0.5), inset 0 0 0 1px var(--line); font: calc(13 * var(--u)) / 1.7 var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; }
+    .win::before { content: ""; position: absolute; top: calc(14 * var(--u)); left: calc(16 * var(--u)); width: calc(12 * var(--u)); height: calc(12 * var(--u)); border-radius: 50%; background: #F2705A; box-shadow: calc(19 * var(--u)) 0 #F6B84E, calc(38 * var(--u)) 0 #5FD98A; }
+    .win .p { color: var(--faint); }
+    .win .w { color: var(--wait); }
+    .win .e { color: var(--err); }
+    @media (prefers-reduced-motion: reduce) { .nook .shell, .nook .pill, .nook .panel { transition: none !important; } }
+
+    /* The three pill states, each on the menu bar it was rendered on. */
+    .states { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+    .states figure { margin: 0; display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .states img { border-radius: 8px; }
+
+    kbd { font-family: var(--mono); font-size: 13px; line-height: 20px; color: var(--ink); background: var(--raised); border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line-2), inset 0 -2px 0 rgba(0, 0, 0, 0.4); padding: 2px 8px; white-space: nowrap; }
+    .keys { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+    .keys > div { display: flex; justify-content: space-between; align-items: center; gap: 16px; height: 56px; border-bottom: 1px solid var(--line); font-size: 15px; color: var(--dim); }
+
+    .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 64px; }
+    .pair .stack { gap: 12px; }
+    .pair .shot { margin-bottom: 12px; }
+    .more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 64px; margin-top: 96px; border-top: 1px solid var(--line); }
+    .more > div { display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 12px; row-gap: 4px; padding: 24px 0; border-bottom: 1px solid var(--line); }
+    .more p { grid-column: 2; font-size: 15px; line-height: 24px; }
+    .icon { width: 18px; height: 18px; margin-top: 3px; color: var(--faint); stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+    .install-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 64px; align-items: start; }
+    .card { background: var(--surface); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); }
+    .way { padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+    .way .head { display: flex; align-items: baseline; gap: 12px; }
+    .way p, .steps li { font-size: 15px; line-height: 24px; }
+    .steps { display: flex; flex-direction: column; gap: 12px; padding: 0; list-style: none; counter-reset: s; }
+    .steps li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 12px; color: var(--dim); counter-increment: s; }
+    .steps li::before { content: counter(s); font: 12px/24px var(--mono); color: var(--faint); text-align: center; border-radius: 6px; background: var(--raised); height: 24px; }
+    .steps b { color: var(--ink); font-weight: 500; }
+    .aside { padding: 24px; display: flex; flex-direction: column; gap: 24px; position: sticky; top: 24px; }
+    .aside .app { display: flex; align-items: center; gap: 16px; }
+    .aside ul { display: flex; flex-direction: column; gap: 8px; padding: 0 0 0 16px; color: var(--dim); font-size: 15px; line-height: 24px; }
+    .aside li::marker { color: var(--faint); }
+    .faq { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 64px; }
+    .faq > div { display: flex; flex-direction: column; gap: 8px; }
+    .faq p { font-size: 15px; line-height: 24px; }
+    .closing .wrap { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 64px; align-items: center; }
+    footer { border-top: 1px solid var(--line); }
+    footer .wrap { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 80px; flex-wrap: wrap; padding-block: 20px; }
+    footer .meta { font-size: 13px; }
+    footer a.meta { color: var(--dim); white-space: nowrap; }
+    footer a.meta:hover { color: var(--ink); }
+
+    /* One entrance: the hero fades and rises, a little staggered. */
+    @media (prefers-reduced-motion: no-preference) {
+      .reveal { animation: rise 480ms var(--ease) both; }
+      .reveal.d1 { animation-delay: 60ms; } .reveal.d2 { animation-delay: 120ms; } .reveal.d3 { animation-delay: 180ms; }
+      @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+    }
+    @media (max-width: 900px) {
+      .hero .top, .install-grid, .closing .wrap { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+      .aside { position: static; }
+    }
+    @media (max-width: 720px) {
+      .mac-screen { --u: calc(100cqw / 760); aspect-ratio: 760 / 640; border-width: 8px; border-radius: 20px 20px 0 0; }
+      .win { display: none; }
+      .menubar .items > :nth-child(n+3) { display: none; }
+      .wrap { padding: 0 20px; }
+      .nav .links { display: none; }
+      .split, .pair, .more, .faq { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+      .more { gap: 0; margin-top: 64px; }
+      .split.swap > :first-child { order: 2; }
+      .section { padding: 72px 0; }
+      .hero { padding-top: 48px; }
+      p.lead { font-size: 17px; line-height: 28px; }
+      .term { flex-wrap: wrap; padding: 6px 6px 6px 16px; }
+      .term code { flex-basis: 100%; font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+      .term .btn { width: 100%; }
+      .states figure { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+      .way, .aside { padding: 20px; }
+    }
+  </style>
+</head>
+<body>
+
+  <div class="nav-bar"><header class="wrap nav">
+    <a class="brand" href="#">
+      <img src="assets/notch-deck-icon.png" alt="" width="28" height="28">
+      Notch Deck
+    </a>
+    <nav class="links" aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#keys">Shortcuts</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="btn primary small" href="#install">Install</a>
+  </header></div>
+
+  <main>
+    <section class="hero">
+      <div class="wrap">
+        <div class="top">
+          <div class="stack loose">
+            <h1 class="reveal">Your AI agents, in the notch</h1>
+            <p class="lead reveal d1">Every Claude Code, Codex, Antigravity and Devin session, from the terminal, the desktop apps or the cloud: who is running, who is waiting for you, who failed. Approve and answer from the keyboard.</p>
+          </div>
+          <div class="stack reveal d2" style="gap: 12px;">
+            <div class="term">
+              <code><span class="p">$</span><span class="cmd"></span></code>
+              <button class="btn primary copy" type="button">Copy</button>
+            </div>
+            <p class="meta">macOS 26 on Apple silicon. Installs into Applications, then updates itself. <a href="#install">Other ways to install</a></p>
+          </div>
+        </div>
+        <figure class="mac reveal d3">
+          <div class="mac-screen">
+            <div class="menubar" aria-hidden="true"><span class="items"><b>Terminal</b><span>Shell</span><span>Edit</span><span>View</span><span>Window</span></span><span>Mon 10:24</span></div>
+            <div class="win" aria-hidden="true" style="left: calc(70 * var(--u)); top: calc(250 * var(--u));">
+              <div><span class="p">~/shop $</span> claude</div>
+              <div>⏺ Reading migrations/0042_orders.sql</div>
+              <div>⏺ Writing the rollback step</div>
+              <div class="w">? Run the database migration?</div>
+            </div>
+            <div class="win" aria-hidden="true" style="right: calc(70 * var(--u)); top: calc(200 * var(--u));">
+              <div><span class="p">~/web $</span> claude</div>
+              <div>⏺ Running the dev build</div>
+              <div class="e">API Error: 529 overloaded</div>
+            </div>
+            <div class="nook open" tabindex="0" role="button" aria-label="Notch Deck under the notch. Point at it or press Enter to open the panel.">
+              <div class="shell"><img class="panel" src="assets/mosaic-desk.webp" width="1240" height="1098" alt="The Notch Deck mosaic opened from the notch: six sessions as tiles over the Claude limits, System and Sleep modules"></div>
+              <img class="pill" src="assets/pill-desk.webp" width="894" height="118" alt="The Notch Deck pill beside the notch: one session waiting, one failed, Claude limits at 64 and 41 percent">
+            </div>
+            <div class="notch" aria-hidden="true"></div>
+          </div>
+          <figcaption class="meta">Point at the notch and the pill opens into the panel; move away and it folds back, as it does on your Mac</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section" id="features">
+      <div class="wrap split swap">
+        <div class="shot fade"><img src="assets/mosaic-editing.webp" width="1492" height="1566" alt="Editing the island: the pill's pieces on top, the session tiles, the module band with sizes, and the gallery of modules under it" loading="lazy"></div>
+        <div class="stack loose">
+          <h2>Arrange the island the way you work</h2>
+          <p>Sessions are tiles in a mosaic, or rows in a compact list if you prefer. Click Edit and rearrange the island right where it is: drag pieces between the pill, the module band and the gallery, give a module the size it deserves (S, M or L), and remove what you do not need.</p>
+          <p>Limits, system load, sleep, sounds, pull requests, credit: each is a module you can add. Pin the session you care about, and it keeps its place in the grid.</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap split">
+        <div class="stack loose">
+          <h2>The pill says who is waiting</h2>
+          <p>Collapsed, the pill blends into the notch and shows how many sessions run, how many wait, and what the agent is doing right now. When something finishes or fails, the pill names it for a moment. When something waits for you, its edge lights up.</p>
+        </div>
+        <div class="states">
+          <figure><figcaption class="meta">Everyday</figcaption><img src="assets/pill-a.webp" width="1144" height="72" alt="The pill: one session waiting, two running" loading="lazy"></figure>
+          <figure><figcaption class="meta">Done</figcaption><img src="assets/pill-b.webp" width="1144" height="72" alt="The pill announcing two finished sessions" loading="lazy"></figure>
+          <figure><figcaption class="meta">Claude outage</figcaption><img src="assets/pill-c.webp" width="1144" height="72" alt="The pill reporting a Claude outage" loading="lazy"></figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap stack" style="gap: 96px;">
+        <div class="split swap">
+          <div class="shot fade"><img src="assets/povoleni.webp" width="1160" height="860" alt="A card asking to run a shell command, risky parts highlighted" loading="lazy"></div>
+          <div class="stack loose">
+            <h2>Approve a command from the notch, with the risky parts marked</h2>
+            <p>When Claude Code or Codex asks to run a command, the card opens right in the notch, with <code class="risk">rm -rf</code>, <code class="risk">sudo</code> or <code class="risk">curl | sh</code> marked in red. Approve with <kbd>⌘ ⌥ A</kbd>, deny with <kbd>⌘ ⌥ D</kbd>, and a plan Claude proposes the same way.</p>
+          </div>
+        </div>
+        <div class="split">
+          <div class="stack loose">
+            <h2>Answer the agent with one click</h2>
+            <p>The agent's options appear as buttons in the card. Pick one, type your own answer, or skip the card and answer in the terminal.</p>
+          </div>
+          <div class="shot fade"><img src="assets/dotaz.webp" width="1160" height="880" alt="A card with the agent's question and the options as buttons" loading="lazy"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="keys">
+      <div class="wrap split top">
+        <div class="stack loose">
+          <h2>A shortcut for every decision</h2>
+          <p>The shortcuts exist only while something waits for you, so Notch Deck never takes them from your other apps.</p>
+        </div>
+        <div class="keys">
+          <div><span>Allow the tool</span><kbd>⌘ ⌥ A</kbd></div>
+          <div><span>Deny the tool</span><kbd>⌘ ⌥ D</kbd></div>
+          <div><span>Grow or shrink a module while editing</span><kbd>⌥ + / ⌥ −</kbd></div>
+          <div><span>Finish editing the island</span><kbd>Esc</kbd></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap split">
+        <div class="stack loose">
+          <h2>Pull requests, CI, limits and load in the panel</h2>
+          <p>A session with a pull request shows its CI, review and conflicts. Expand the row for the pipeline error and the agent's last steps. Below the list, Claude limits tell you when the five-hour window runs out at this pace, and System shows how busy the Mac is and how much of it your Claude sessions take.</p>
+        </div>
+        <div class="stack" style="gap: 24px;">
+          <div class="shot"><img src="assets/pr-detail.webp" width="1160" height="485" alt="An expanded session row with its pull request and the pipeline error" loading="lazy"></div>
+          <div class="shot fade-top"><img src="assets/limits-system.webp" width="1160" height="650" alt="Claude limits for five hours, the week and credit, and the System block with the load of the Mac and of the Claude sessions" loading="lazy"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="pair">
+          <div class="stack">
+            <div class="shot fade"><img src="assets/outage.webp" width="1160" height="600" alt="The panel reporting a Claude outage and the services it affects" loading="lazy"></div>
+            <h3>Claude outages as they happen</h3>
+            <p>When Claude has an outage, the pill says so and the panel names what is affected, with a link to the status page. It says so again when Claude is back up.</p>
+          </div>
+          <div class="stack">
+            <div class="shot fade"><img src="assets/keep-awake.webp" width="1160" height="600" alt="The Keep the Mac awake module set to While working" loading="lazy"></div>
+            <h3>The Mac stays awake while agents work</h3>
+            <p>Lid shut or not, the Mac stays awake while a session runs and lets go once the last one finishes. Below 20 % battery it sleeps anyway, so it does not run flat.</p>
+          </div>
+        </div>
+        <div class="more">
+          <div>
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="4.5" r="2"></circle><circle cx="4.5" cy="15.5" r="2"></circle><circle cx="15.5" cy="15.5" r="2"></circle><path d="M9 6.3 5.5 13.6M11 6.3l3.5 7.3"></path></svg>
+            <h3>Subagents in the row</h3>
+            <p>How many subagents a session spun up, and what they are doing.</p>
+          </div>
+          <div>
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3"></rect><path d="M7.5 12.5l5-5M8.5 7.5h4v4"></path></svg>
+            <h3>Back to the right window</h3>
+            <p>Click a session and its terminal or Claude Desktop comes to the front.</p>
+          </div>
+          <div>
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8v4h2.6l3.9 3V5L6.6 8H4z"></path><path d="M13 7.6a3.4 3.4 0 0 1 0 4.8M15.4 5.2a6.8 6.8 0 0 1 0 9.6"></path></svg>
+            <h3>Four sounds</h3>
+            <p>Waiting for you, limit running out, failed, done. Mute them for an hour or until the morning.</p>
+          </div>
+          <div>
+            <svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="10" rx="2"></rect><path d="M7 17h6M10 13.5V17"></path></svg>
+            <h3>A screen saver that keeps count</h3>
+            <p>Live sessions, tokens per minute, today's estimated cost and the limits, on the lock screen too.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="install">
+      <div class="wrap install-grid">
+        <div class="stack" style="gap: 32px;">
+          <div class="stack">
+            <h2>Install with one line in Terminal</h2>
+            <p>It puts the app into Applications, and updates install themselves from then on.</p>
+          </div>
+          <div class="stack" style="gap: 16px;">
+            <div class="card way">
+              <div class="head"><h3>From Terminal</h3><span class="meta">Recommended</span></div>
+              <div class="term">
+                <code><span class="p">$</span><span class="cmd"></span></code>
+                <button class="btn primary copy" type="button">Copy</button>
+              </div>
+              <p>Downloads the newest build, puts Notch Deck.app into Applications and launches it. macOS lets it open right away, with no security prompt. <a href="install.sh">Read the script first</a></p>
+            </div>
+            <div class="card way">
+              <div class="head"><h3>Download the app</h3></div>
+              <ol class="steps">
+                <li><span><a class="download" href="#install">Download the zip</a>, unzip it and drag <b>Notch Deck.app</b> into <b>Applications</b>.</span></li>
+                <li><span>Open it. macOS says it cannot check the app — close that message.</span></li>
+                <li><span>In <b>System Settings → Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b>.</span></li>
+              </ol>
+              <p>The extra step is there because Notch Deck is not notarized by Apple yet. A browser marks every download it saves; the terminal does not, which is why the line above skips it.</p>
+            </div>
+          </div>
+          <div class="stack" style="gap: 8px;">
+            <h3>Then, once</h3>
+            <p>In the app's Settings, under Agents and services, click Install for Claude Code, Codex or Antigravity to add their hooks. A Devin key goes under Devin. For the Claude limits, click Sign in in the panel.</p>
+          </div>
+        </div>
+        <aside class="card aside">
+          <div class="app">
+            <img src="assets/notch-deck-icon.png" alt="" width="48" height="48">
+            <div class="stack" style="gap: 4px;">
+              <h3>Notch Deck</h3>
+              <div class="meta version">for Apple Silicon Macs</div>
+            </div>
+          </div>
+          <div class="stack" style="gap: 8px; padding-top: 24px; border-top: 1px solid var(--line);">
+            <h3>What you need</h3>
+            <ul>
+              <li>A Mac with Apple silicon and macOS 26 Tahoe</li>
+              <li>Claude Code, Codex or Antigravity, whichever you use</li>
+              <li>A Devin account, only if you want to watch it</li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="section" id="faq">
+      <div class="wrap stack" style="gap: 48px;">
+        <h2>Questions</h2>
+        <div class="faq">
+          <div>
+            <h3>Do I need a MacBook with a notch?</h3>
+            <p>No. On a display without a cutout the pill sits at the top edge and behaves the same. Pick system glass, or a black island that melts into the notch.</p>
+          </div>
+          <div>
+            <h3>What does the app send off my Mac?</h3>
+            <p>Your sessions stay on your Mac: hooks go over a local socket, Devin and PR status are read with your own keys, limits with your own Claude sign-in. Once a day the app sends an anonymous ping (version, macOS, chip, language) and warnings from its log with paths, e-mails and identifiers removed, so we can count installs and fix bugs. No identifier, no IP address.</p>
+          </div>
+          <div>
+            <h3>Does the app ever decide on its own?</h3>
+            <p>No. An approval leaves only after your click or shortcut. If you miss the card, Claude Code asks in the terminal as usual.</p>
+          </div>
+          <div>
+            <h3>Is it safe to paste a line from a website into Terminal?</h3>
+            <p>Only from someone you trust, so <a href="install.sh">read the script</a> first: it downloads the zip the in-app updater uses, checks its signature, and touches nothing outside Notch Deck.app.</p>
+          </div>
+          <div>
+            <h3>Do I need every agent?</h3>
+            <p>No. Watch only what you use: an agent without its hooks or a key is simply left out.</p>
+          </div>
+          <div>
+            <h3>How do I uninstall it?</h3>
+            <p>Under Settings → Agents and services, click Uninstall… for each agent to remove its hooks, quit the app and move it from Applications to the Trash.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section closing">
+      <div class="wrap">
+        <div class="stack">
+          <h2>Install Notch Deck</h2>
+          <p>macOS 26 on Apple silicon. Installs into Applications, then updates itself.</p>
+        </div>
+        <div class="term">
+          <code><span class="p">$</span><span class="cmd"></span></code>
+          <button class="btn primary copy" type="button">Copy</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div style="display: flex; align-items: center; gap: 12px;">
+        <img src="assets/notch-deck-icon.png" alt="" width="20" height="20">
+        <span class="meta">Notch Deck · 2026</span>
+      </div>
+      <div style="display: flex; gap: 24px; align-items: center; flex-wrap: wrap;">
+        <a class="meta" href="install.sh">Install script</a>
+        <a class="meta" href="appcast.xml">Update feed</a>
+      </div>
+    </div>
+  </footer>
+
+<script>
+{
+  const command = "curl -fsSL https://3knightcz.github.io/notch-deck-updates/install.sh | bash";
+  // Where the line has to wrap, let it break after a slash of the URL rather than
+  // mid-word. A fixed string, so building it as markup is safe.
+  const breakable = command.replace("https://", "https:\u0000").split("/").join("/<wbr>").replace("\u0000", "//");
+  for (const el of document.querySelectorAll(".cmd")) el.innerHTML = breakable;
+
+  for (const button of document.querySelectorAll(".copy")) {
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(command);
+        button.textContent = "Copied";
+      } catch (e) {
+        // No clipboard (an old browser, a denied permission): select the line instead.
+        const code = button.parentElement.querySelector(".cmd");
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        const sel = getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        button.textContent = "Press ⌘C";
+      }
+      setTimeout(() => { button.textContent = "Copy"; }, 2000);
+    });
+  }
+
+  // The mockup starts as the pill and opens on its own once the hero has
+  // risen, so the first visit shows the unfold; without JS it stays open.
+  // A mouse opens it by pointing and closes it by leaving, as on a Mac; touch
+  // and keyboard toggle it. pointerType keeps a tap's emulated mouse events
+  // from opening and closing it in the same gesture.
+  const nook = document.querySelector(".nook");
+  const instant = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let touched = false;
+  if (!instant) {
+    nook.classList.remove("open");
+    setTimeout(() => { if (!touched) nook.classList.add("open"); }, 1400);
+  }
+  const setOpen = (open) => { touched = true; nook.classList.toggle("open", open); };
+  nook.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") setOpen(true); });
+  nook.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") setOpen(false); });
+  nook.addEventListener("click", (e) => { if (e.pointerType !== "mouse") setOpen(!nook.classList.contains("open")); });
+  nook.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpen(!nook.classList.contains("open")); }
+  });
+
+  // The zip's address changes with every build, so it is read from the same
+  // appcast the in-app updater polls (same origin on Pages). Until it loads, or
+  // if it fails, the link stays on the install instructions.
+  fetch("appcast.xml", { cache: "no-store" })
+    .then((r) => (r.ok ? r.text() : Promise.reject(r.status)))
+    .then((xml) => {
+      const doc = new DOMParser().parseFromString(xml, "application/xml");
+      const item = doc.querySelector("item");
+      const url = item && item.querySelector("enclosure") && item.querySelector("enclosure").getAttribute("url");
+      if (!url || !/^https:\/\//.test(url)) return;
+      for (const a of document.querySelectorAll("a.download")) a.href = url;
+      const version = item.getElementsByTagNameNS("*", "shortVersionString")[0];
+      if (version && version.textContent) {
+        document.querySelector(".version").textContent = "Version " + version.textContent.trim() + " · for Apple Silicon Macs";
+      }
+    })
+    .catch(() => {});
+}
+</script>
+</body>
+</html>
